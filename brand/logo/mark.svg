@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="t">
+<title id="t">End-to-End Everywhere Suite mark: two endpoints joined by a saffron path inside a capsule</title>
+<style>.caps{stroke:#11677A}.acc{fill:#F2B441}.ink{fill:#1C2333}.pri{fill:#11677A}
+@media (prefers-color-scheme:dark){.caps{stroke:#7CC6D6}.ink{fill:#F1ECE3}.pri{fill:#7CC6D6}}</style>
+<path class="caps" fill="none" stroke-width="8" d="M20 16H44A16 16 0 0 1 44 48H20A16 16 0 0 1 20 16Z"/><rect class="acc" x="23" y="30" width="18" height="4"/><g class="pri"><circle cx="22.5" cy="32" r="7.5"/><circle cx="41.5" cy="32" r="7.5"/></g>
+</svg>

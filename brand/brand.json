@@ -1,0 +1,183 @@
+{
+  "name": "End-to-End Everywhere Suite",
+  "slug": "end-to-end-everywhere-suite",
+  "version": "1.0",
+  "organization": "Galinsky Labs",
+  "essence": {
+    "tagline": "Encryption belongs at the endpoints.",
+    "alt_taglines": [
+      "Private by design. Honest about the rest.",
+      "Everyday end-to-end encryption, built in the open."
+    ],
+    "positioning": "For developers and technically curious people who want end-to-end encryption in ordinary tools without inventing their own cryptography, the End-to-End Everywhere Suite is the open-source implementation layer (a Rust core, portable encrypted Capsules, a local CLI and an SDK preview) that keeps plaintext on the endpoints and lets services carry only ciphertext. Unlike polished apps that wrap their limits in a green padlock, it shows every limitation in plain words and builds against the published E2EESA profiles.",
+    "promise": "Your plaintext stays on your endpoints, and we will always tell you what is not yet protected.",
+    "pitch_10": "Open-source tools that keep your plaintext on your own devices.",
+    "pitch_30": "The End-to-End Everywhere Suite is an open-source Rust foundation for everyday end-to-end encryption: portable encrypted Capsules, verified contacts, a local CLI and an SDK preview. Pre-alpha, and honest about what is not yet protected.",
+    "values": [
+      "Endpoints first: plaintext is created and read only on the devices that own it; services coordinate, store and carry ciphertext.",
+      "Candour: every limitation is written next to the feature it limits, in the same size type.",
+      "Explicit trust: importing is not verifying; a contact is trusted only after a person compares fingerprints.",
+      "Care in defaults: the safe path is the default path, and any downgrade is a visible, named choice.",
+      "Built in the open: Apache-2.0 source, public design documents and a public threat model."
+    ],
+    "personality": [
+      "Friendly, not flippant",
+      "Protective, not paternalistic",
+      "Plain-spoken, not simplistic",
+      "Candid, not alarmist",
+      "Practical, not hyped",
+      "Warm, not cute"
+    ],
+    "archetype": "The Everyperson (with a Caregiver's protectiveness)",
+    "audiences": [
+      "Application developers who want to add end-to-end encryption through a Rust SDK without choosing primitives themselves",
+      "Open-source contributors and security reviewers who read the threat model, release gates and E2EESA binding",
+      "Technically curious individuals who try the local CLI to exchange signed, encrypted notes and files",
+      "Future: everyday people, IT teams and organizations once consumer apps and administration exist (not yet available)"
+    ]
+  },
+  "voice": {
+    "principles": [
+      "Say what happens on the person's own device first, then what leaves it.",
+      "Put the limit in the same sentence as the feature.",
+      "Tell people exactly what to do next, with the command or button name.",
+      "Use everyday words; define a term of art the first time it appears.",
+      "Never round up: pre-alpha is pre-alpha, not reviewed is not reviewed."
+    ],
+    "use": [
+      "on your device",
+      "endpoint",
+      "Capsule",
+      "verified contact",
+      "compare the fingerprint",
+      "anchor",
+      "not yet protected",
+      "pre-alpha",
+      "fails closed",
+      "in source (not yet an app)"
+    ],
+    "avoid": [
+      "military-grade",
+      "unbreakable",
+      "bank-level",
+      "100% secure",
+      "hack-proof",
+      "zero-knowledge (as a slogan)",
+      "certified or audited (none exists yet)",
+      "seamless",
+      "trusted by",
+      "secure (alone, without scope)"
+    ]
+  },
+  "colors": {
+    "primary": "#11677A",
+    "secondary": "#1F2F5C",
+    "accent": "#F2B441",
+    "background": "#FBF6EF",
+    "surface": "#FFFFFF",
+    "text": "#1C2333",
+    "text_muted": "#5A6070",
+    "success": "#2B6E45",
+    "warning": "#8F4A00",
+    "danger": "#A61B29",
+    "info": "#2F5DA8",
+    "palette": [
+      { "name": "Petrol", "hex": "#11677A", "role": "primary: mark, links, primary buttons, focus rings" },
+      { "name": "Petrol Deep", "hex": "#0D5263", "role": "primary hover and pressed; AAA link text" },
+      { "name": "Petrol Mist", "hex": "#E3F0F1", "role": "primary tint: selected rows, info panels" },
+      { "name": "Family Indigo", "hex": "#1F2F5C", "role": "secondary: marketing headings, E2EESA family references" },
+      { "name": "Saffron", "hex": "#F2B441", "role": "accent: mark path, highlights, accent fills with Ink text; never text on light grounds" },
+      { "name": "Saffron Mist", "hex": "#FCEFD2", "role": "accent tint: 'not yet protected' notices, pending chips" },
+      { "name": "Linen", "hex": "#FBF6EF", "role": "page background" },
+      { "name": "Porcelain", "hex": "#FFFFFF", "role": "surface: cards, inputs, code blocks" },
+      { "name": "Ink", "hex": "#1C2333", "role": "body text" },
+      { "name": "Slate", "hex": "#5A6070", "role": "muted text, input borders" },
+      { "name": "Seam", "hex": "#E4DCCD", "role": "decorative hairlines" },
+      { "name": "Terracotta", "hex": "#C8643E", "role": "illustration and data only; not for text" }
+    ],
+    "dark": {
+      "background": "#0F1A22",
+      "surface": "#172630",
+      "text": "#F1ECE3",
+      "text_muted": "#A7B4BC",
+      "primary": "#7CC6D6",
+      "secondary": "#A9B8E8",
+      "accent": "#F2B441",
+      "success": "#7FC49A",
+      "warning": "#E8A85C",
+      "danger": "#F08A8A",
+      "info": "#8FB2F0",
+      "rule": "#2A3C48"
+    },
+    "dataviz": ["#11677A", "#F2B441", "#C8643E", "#1F2F5C", "#7FA7C9", "#8C6BB1"]
+  },
+  "typography": {
+    "display": {
+      "family": "Figtree",
+      "fallback": "'Figtree', ui-rounded, 'Segoe UI', -apple-system, Roboto, Arial, sans-serif",
+      "weights": [600, 700],
+      "source": "Google Fonts (fonts.google.com/specimen/Figtree); self-host via Fontsource @fontsource/figtree",
+      "license": "SIL Open Font License 1.1"
+    },
+    "text": {
+      "family": "Source Sans 3",
+      "fallback": "'Source Sans Pro', -apple-system, 'Segoe UI', Roboto, Arial, sans-serif",
+      "weights": [400, 600, 700],
+      "source": "Google Fonts (fonts.google.com); upstream github.com/adobe-fonts/source-sans",
+      "license": "SIL Open Font License 1.1"
+    },
+    "mono": {
+      "family": "Source Code Pro",
+      "fallback": "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+      "weights": [400, 600],
+      "source": "Google Fonts (fonts.google.com); upstream github.com/adobe-fonts/source-code-pro",
+      "license": "SIL Open Font License 1.1"
+    },
+    "scale": [
+      { "name": "display", "size_px": 52, "line_height": 1.08, "weight": 700, "tracking_em": -0.02 },
+      { "name": "h1", "size_px": 38, "line_height": 1.15, "weight": 700, "tracking_em": -0.015 },
+      { "name": "h2", "size_px": 28, "line_height": 1.22, "weight": 700, "tracking_em": -0.01 },
+      { "name": "h3", "size_px": 21, "line_height": 1.3, "weight": 600, "tracking_em": -0.005 },
+      { "name": "body-lg", "size_px": 19, "line_height": 1.55, "weight": 400, "tracking_em": 0 },
+      { "name": "body", "size_px": 17, "line_height": 1.6, "weight": 400, "tracking_em": 0 },
+      { "name": "small", "size_px": 14, "line_height": 1.5, "weight": 400, "tracking_em": 0.005 },
+      { "name": "label", "size_px": 13, "line_height": 1.35, "weight": 600, "tracking_em": 0.06 },
+      { "name": "code", "size_px": 15, "line_height": 1.55, "weight": 400, "tracking_em": 0 }
+    ]
+  },
+  "imagery": {
+    "style": "warm tactile 3D still life: glazed petrol ceramic, cream porcelain and saffron enamel on linen, morning window light",
+    "art_direction": "Soft 3D studio still life: a rounded cube of glossy petrol-teal glazed ceramic (#11677A) with gently eased edges, sitting on warm linen cloth (#FBF6EF) on a pale oak desk. Two smooth cream porcelain pebbles rest in shallow hollows on its top face, joined by a short saffron-yellow enamel bar (#F2B441); a small terracotta clay dish (#C8643E) sits nearby. Contemporary home-workshop feel: tactile, friendly, handmade. Warm late-morning window light from the left, soft contact shadows, slight glow within the glaze. Three-quarter view, centred subject, airy negative space, gentle shallow depth of field. No text, letters, numbers, logos, screens, padlocks, keys, hooded figures, neon or circuit patterns.",
+    "avoid": [
+      "padlocks, shields and green 'secure' locks",
+      "keys and keyholes",
+      "hooded hackers and faceless silhouettes",
+      "matrix code rain, binary digits, glowing circuits",
+      "dark neon and cyberpunk",
+      "phones or laptops showing fake chat screens",
+      "vault doors and safes",
+      "certification seals or 'audited' badges",
+      "readable text or fake fingerprints"
+    ],
+    "mood": ["warm", "tactile", "friendly", "handmade", "calm", "protective"],
+    "subjects": [
+      "paired objects that belong together (two endpoints)",
+      "glazed ceramics, porcelain pebbles, enamel, clay",
+      "linen, oak, a home-workshop desk",
+      "small containers that carry something carefully (capsules, dishes, tins)",
+      "hands-free still lifes in morning window light"
+    ]
+  },
+  "logo": {
+    "primary": "brand/logo/logo.svg",
+    "mark": "brand/logo/mark.svg",
+    "mono": "brand/logo/logo-mono.svg",
+    "concept": "The endpoint pair inside a capsule: two Petrol endpoints joined by a short Saffron path, held in a rounded capsule ring, the portable encrypted object the Suite carries between endpoints. Shares the exact endpoint-pair geometry and 8-unit stroke weight with E2EESA's bracketed mark; the Standard bounds, the Suite carries.",
+    "min_size_px": 16
+  },
+  "layout": {
+    "radius_px": 10,
+    "spacing_px": [4, 8, 12, 16, 24, 32, 48, 64, 96],
+    "motion": "Gentle and functional: 150-240 ms, cubic-bezier(0.2, 0.8, 0.2, 1) for entering, 120 ms ease-in for leaving; no decorative or looping motion; prefers-reduced-motion removes transitions."
+  }
+}
