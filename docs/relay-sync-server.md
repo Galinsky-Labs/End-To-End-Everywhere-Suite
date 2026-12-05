@@ -35,8 +35,19 @@ and makes no certification claim.
 - `PUT /v1/mailboxes/{id}/objects/{name}` (owner) requires `X-E2EE-Expected-Version`
   (`0` creates). A stale version returns `409 {"current_version":N}` and nothing is
   overwritten; clients fetch, merge locally (they hold the keys) and retry.
-- `GET …/objects` lists names and versions; `GET …/objects/{name}` returns ciphertext
-  and `x-e2ee-version`.
+- `GET …/objects` lists names, versions and a `deleted` flag; `GET …/objects/{name}`
+  returns ciphertext and `x-e2ee-version` (a deleted object is `410
+  {"error":"deleted","current_version":N}`).
+- `DELETE …/objects/{name}` (owner, empty body) requires `X-E2EE-Expected-Version`
+  equal to the live version (`>0`); a stale version is `409` and nothing is erased.
+  The ciphertext is erased and a versioned tombstone keeps the next version, so
+  versions never restart at 0: a device holding an old version (including `0`)
+  gets a conflict instead of overwriting a re-created object, and re-creation must
+  name the tombstone version. Tombstones do not count toward the live-object quota;
+  total rows (live + tombstones) are capped at twice the quota, and re-creating over
+  a tombstone adds no row. Tombstones currently never expire (follow-up: bounded
+  tombstone retention once clients track a sync horizon). Older databases gain the
+  `deleted` column automatically on open.
 
 ## Limits and non-goals
 - SQLite (WAL, `synchronous=FULL`) on one instance. On Render's free plan the disk is
