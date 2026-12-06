@@ -314,3 +314,184 @@ fn messages_expire_and_state_survives_reopen() {
     assert_eq!(json(&s.handle(&later, NOW + 2000)), "{\"messages\":[]}");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+fn object_request(
+    o: &mut Owner,
+    method: &str,
+    path: &str,
+    expected: Option<&str>,
+    body: &[u8],
+) -> Request {
+    let mut r = o.signed(method, path, body.to_vec(), NOW);
+    if let Some(v) = expected {
+        r.headers.push(("X-E2EE-Expected-Version".into(), v.into()));
+    }
+    r
+}
+
+#[test]
+fn sync_delete_is_compare_and_swap_and_tombstone_prevents_aba_overwrite() {
+    let mut s = server();
+    let mut bob = Owner::new(7);
+    register(&mut s, &mut bob);
+    let path = format!("/v1/mailboxes/{}/objects/notes.v1", bob.id());
+    let list_path = format!("/v1/mailboxes/{}/objects", bob.id());
+    let r = s.handle(
+        &object_request(&mut bob, "PUT", &path, Some("0"), b"ct-a"),
+        NOW,
+    );
+    assert_eq!(json(&r), "{\"version\":1}");
+
+    // Deleting needs an explicit, matching, positive expected version.
+    let blind = s.handle(&object_request(&mut bob, "DELETE", &path, None, b""), NOW);
+    assert_eq!(blind.status, 428);
+    let zero = s.handle(
+        &object_request(&mut bob, "DELETE", &path, Some("0"), b""),
+        NOW,
+    );
+    assert_eq!(zero.status, 428);
+    let with_body = s.handle(
+        &object_request(&mut bob, "DELETE", &path, Some("1"), b"x"),
+        NOW,
+    );
+    assert_eq!(with_body.status, 400);
+    let missing = format!("/v1/mailboxes/{}/objects/absent", bob.id());
+    let r = s.handle(
+        &object_request(&mut bob, "DELETE", &missing, Some("1"), b""),
+        NOW,
+    );
+    assert_eq!(r.status, 404);
+
+    // Device B (stale at v1) loses to device A's update.
+    let r = s.handle(
+        &object_request(&mut bob, "PUT", &path, Some("1"), b"ct-b"),
+        NOW,
+    );
+    assert_eq!(json(&r), "{\"version\":2}");
+    let stale = s.handle(
+        &object_request(&mut bob, "DELETE", &path, Some("1"), b""),
+        NOW,
+    );
+    assert_eq!(stale.status, 409);
+    assert!(json(&stale).contains("\"current_version\":2"));
+    let got = s.handle(&bob.signed("GET", &path, vec![], NOW), NOW);
+    assert_eq!(got.body, b"ct-b", "conflicting delete must not erase data");
+
+    let r = s.handle(
+        &object_request(&mut bob, "DELETE", &path, Some("2"), b""),
+        NOW,
+    );
+    assert_eq!(r.status, 200);
+    assert_eq!(json(&r), "{\"version\":3,\"deleted\":true}");
+    let gone = s.handle(&bob.signed("GET", &path, vec![], NOW), NOW);
+    assert_eq!(gone.status, 410);
+    assert!(json(&gone).contains("\"current_version\":3"));
+    assert!(gone.headers.contains(&("x-e2ee-version", "3".into())));
+    assert!(!gone.body.windows(4).any(|w| w == b"ct-b"));
+    let again = s.handle(
+        &object_request(&mut bob, "DELETE", &path, Some("3"), b""),
+        NOW,
+    );
+    assert_eq!(again.status, 410);
+    let listed = s.handle(&bob.signed("GET", &list_path, vec![], NOW), NOW);
+    assert_eq!(
+        json(&listed),
+        "{\"objects\":[{\"name\":\"notes.v1\",\"version\":3,\"deleted\":true}]}"
+    );
+
+    // Versions never restart: neither "create" (0) nor a stale version can
+    // resurrect or overwrite; re-creation must name the tombstone version.
+    for stale in ["0", "1", "2"] {
+        let r = s.handle(
+            &object_request(&mut bob, "PUT", &path, Some(stale), b"ct-x"),
+            NOW,
+        );
+        assert_eq!(r.status, 409, "expected {stale} must conflict");
+        assert!(json(&r).contains("\"current_version\":3"));
+    }
+    let r = s.handle(
+        &object_request(&mut bob, "PUT", &path, Some("3"), b"ct-c"),
+        NOW,
+    );
+    assert_eq!(json(&r), "{\"version\":4}");
+    let got = s.handle(&bob.signed("GET", &path, vec![], NOW), NOW);
+    assert_eq!(got.body, b"ct-c");
+    let listed = s.handle(&bob.signed("GET", &list_path, vec![], NOW), NOW);
+    assert!(json(&listed).contains("\"version\":4,\"deleted\":false"));
+
+    // Another mailbox owner cannot delete Bob's object.
+    let mut eve = Owner::new(9);
+    register(&mut s, &mut eve);
+    let forged = object_request(&mut eve, "DELETE", &path, Some("4"), b"");
+    assert_eq!(s.handle(&forged, NOW).status, 401);
+}
+
+#[test]
+fn deleting_frees_live_object_quota_but_tombstones_stay_bounded() {
+    let limits = Limits {
+        max_objects_per_mailbox: 2,
+        ..Limits::default()
+    };
+    let mut s = Server::open(":memory:", limits).unwrap();
+    let mut bob = Owner::new(7);
+    register(&mut s, &mut bob);
+    let p = |n: &str| format!("/v1/mailboxes/{}/objects/{n}", bob.id());
+    let (a, b, c, d, e) = (p("a"), p("b"), p("c"), p("d"), p("e"));
+    for path in [&a, &b] {
+        let r = s.handle(&object_request(&mut bob, "PUT", path, Some("0"), b"x"), NOW);
+        assert_eq!(r.status, 200);
+    }
+    let r = s.handle(&object_request(&mut bob, "PUT", &c, Some("0"), b"x"), NOW);
+    assert_eq!(r.status, 429);
+    let r = s.handle(&object_request(&mut bob, "DELETE", &a, Some("1"), b""), NOW);
+    assert_eq!(r.status, 200);
+    // One live slot freed.
+    let r = s.handle(&object_request(&mut bob, "PUT", &c, Some("0"), b"x"), NOW);
+    assert_eq!(r.status, 200);
+    let r = s.handle(&object_request(&mut bob, "DELETE", &b, Some("1"), b""), NOW);
+    assert_eq!(r.status, 200);
+    let r = s.handle(&object_request(&mut bob, "PUT", &d, Some("0"), b"x"), NOW);
+    assert_eq!(r.status, 200);
+    // Total rows (live + tombstones) are capped at twice the quota.
+    let r = s.handle(&object_request(&mut bob, "DELETE", &d, Some("1"), b""), NOW);
+    assert_eq!(r.status, 200);
+    let r = s.handle(&object_request(&mut bob, "PUT", &e, Some("0"), b"x"), NOW);
+    assert_eq!(r.status, 429);
+    // Re-creating over an existing tombstone adds no row and is allowed.
+    let r = s.handle(&object_request(&mut bob, "PUT", &a, Some("2"), b"x"), NOW);
+    assert_eq!(json(&r), "{\"version\":3}");
+}
+
+#[test]
+fn databases_without_tombstone_column_are_upgraded_on_open() {
+    let dir = std::env::temp_dir().join(format!("e2ee-relay-upgrade-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = dir.join("legacy.sqlite3");
+    let mut bob = Owner::new(7);
+    {
+        let c = rusqlite::Connection::open(&db).unwrap();
+        c.execute_batch(
+            "CREATE TABLE objects(mailbox BLOB NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL, body BLOB NOT NULL, PRIMARY KEY(mailbox, name));",
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO objects VALUES(?1, 'old', 5, x'6f6c64')",
+            rusqlite::params![&bob.mailbox[..]],
+        )
+        .unwrap();
+    }
+    let mut s = Server::open(db.to_str().unwrap(), Limits::default()).unwrap();
+    register(&mut s, &mut bob);
+    let path = format!("/v1/mailboxes/{}/objects/old", bob.id());
+    let got = s.handle(&bob.signed("GET", &path, vec![], NOW), NOW);
+    assert_eq!(got.body, b"old");
+    let r = s.handle(
+        &object_request(&mut bob, "DELETE", &path, Some("5"), b""),
+        NOW,
+    );
+    assert_eq!(json(&r), "{\"version\":6,\"deleted\":true}");
+    drop(s);
+    // Re-opening an upgraded database is a no-op.
+    drop(Server::open(db.to_str().unwrap(), Limits::default()).unwrap());
+    std::fs::remove_dir_all(&dir).ok();
+}

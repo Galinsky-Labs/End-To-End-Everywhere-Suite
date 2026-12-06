@@ -19,7 +19,9 @@
 //!   re-queue an acknowledged message.
 //! - Sync uses compare-and-swap versions: a write with a stale expected version
 //!   is a conflict (409) that returns the current version; nothing is merged or
-//!   overwritten server-side.
+//!   overwritten server-side. Deletion is also compare-and-swap and leaves a
+//!   versioned tombstone, so versions never restart at 0 and a stale device
+//!   cannot overwrite a re-created object (no ABA on version numbers).
 //!
 //! Not provided: transport TLS (terminated by the hosting platform), metadata
 //! privacy beyond opaque identifiers, abuse controls beyond quotas, or
@@ -175,6 +177,13 @@ impl Server {
              CREATE TABLE IF NOT EXISTS tombstones(mailbox BLOB NOT NULL, upload_token BLOB NOT NULL, fingerprint BLOB NOT NULL, seq INTEGER NOT NULL, expires_ms INTEGER NOT NULL, PRIMARY KEY(mailbox, upload_token));
              CREATE TABLE IF NOT EXISTS objects(mailbox BLOB NOT NULL REFERENCES mailboxes(id), name TEXT NOT NULL, version INTEGER NOT NULL, body BLOB NOT NULL, PRIMARY KEY(mailbox, name));",
         )?;
+        // Schema upgrade for databases created before object tombstones existed.
+        let has_deleted: bool = db
+            .prepare("SELECT 1 FROM pragma_table_info('objects') WHERE name='deleted'")?
+            .exists([])?;
+        if !has_deleted {
+            db.execute_batch("ALTER TABLE objects ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;")?;
+        }
         Ok(Self {
             db,
             limits,
@@ -234,6 +243,10 @@ impl Server {
             ("PUT", ["v1", "mailboxes", id, "objects", name]) => {
                 let mb = self.authenticate(req, id, now)?;
                 self.put_object(req, &mb, name)
+            }
+            ("DELETE", ["v1", "mailboxes", id, "objects", name]) => {
+                let mb = self.authenticate(req, id, now)?;
+                self.delete_object(req, &mb, name)
             }
             _ => Err(Response::error(404, "not-found")),
         }
@@ -553,14 +566,15 @@ impl Server {
     fn list_objects(&mut self, mailbox: &[u8; 32]) -> Result<Response, Response> {
         let mut stmt = self
             .db
-            .prepare("SELECT name, version FROM objects WHERE mailbox=?1 ORDER BY name")
+            .prepare("SELECT name, version, deleted FROM objects WHERE mailbox=?1 ORDER BY name")
             .map_err(db_err)?;
         let rows = stmt
             .query_map(params![&mailbox[..]], |r| {
                 Ok(format!(
-                    "{{\"name\":\"{}\",\"version\":{}}}",
+                    "{{\"name\":\"{}\",\"version\":{},\"deleted\":{}}}",
                     r.get::<_, String>(0)?,
-                    r.get::<_, i64>(1)?
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)? != 0
                 ))
             })
             .map_err(db_err)?
@@ -576,16 +590,19 @@ impl Server {
         if !Self::valid_name(name) {
             return Err(Response::error(400, "bad-name"));
         }
-        let row: Option<(i64, Vec<u8>)> = self
+        let row: Option<(i64, Vec<u8>, i64)> = self
             .db
             .query_row(
-                "SELECT version, body FROM objects WHERE mailbox=?1 AND name=?2",
+                "SELECT version, body, deleted FROM objects WHERE mailbox=?1 AND name=?2",
                 params![&mailbox[..], name],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()
             .map_err(db_err)?;
-        let (version, body) = row.ok_or(Response::error(404, "not-found"))?;
+        let (version, body, deleted) = row.ok_or(Response::error(404, "not-found"))?;
+        if deleted != 0 {
+            return Err(deleted_response(version));
+        }
         Ok(Response {
             status: 200,
             content_type: "application/octet-stream",
@@ -614,14 +631,16 @@ impl Server {
             .filter(|v| *v >= 0)
             .ok_or(Response::error(428, "expected-version-required"))?;
         let tx = self.db.transaction().map_err(db_err)?;
-        let current: Option<i64> = tx
+        let current: Option<(i64, bool)> = tx
             .query_row(
-                "SELECT version FROM objects WHERE mailbox=?1 AND name=?2",
+                "SELECT version, deleted FROM objects WHERE mailbox=?1 AND name=?2",
                 params![&mailbox[..], name],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get::<_, i64>(1)? != 0)),
             )
             .optional()
             .map_err(db_err)?;
+        let live = matches!(current, Some((_, false)));
+        let current = current.map(|(v, _)| v);
         if current.unwrap_or(0) != expected {
             return Err(Response::json(
                 409,
@@ -631,15 +650,22 @@ impl Server {
                 ),
             ));
         }
-        if current.is_none() {
-            let count: i64 = tx
+        if !live {
+            // Live objects are bounded by the quota; tombstones are bounded
+            // separately (twice the quota in total rows) so deletes free live
+            // quota without letting tombstones grow without limit. Re-creating
+            // over an existing tombstone adds no row.
+            let (live_count, total): (i64, i64) = tx
                 .query_row(
-                    "SELECT COUNT(*) FROM objects WHERE mailbox=?1",
+                    "SELECT COALESCE(SUM(deleted=0),0), COUNT(*) FROM objects WHERE mailbox=?1",
                     params![&mailbox[..]],
-                    |r| r.get(0),
+                    |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .map_err(db_err)?;
-            if count as u64 >= self.limits.max_objects_per_mailbox {
+            if live_count as u64 >= self.limits.max_objects_per_mailbox
+                || (current.is_none()
+                    && total as u64 >= self.limits.max_objects_per_mailbox.saturating_mul(2))
+            {
                 return Err(Response::error(429, "object-quota"));
             }
         }
@@ -647,14 +673,79 @@ impl Server {
             .checked_add(1)
             .ok_or(Response::error(409, "version-exhausted"))?;
         tx.execute(
-            "INSERT INTO objects(mailbox, name, version, body) VALUES(?1, ?2, ?3, ?4)
-             ON CONFLICT(mailbox, name) DO UPDATE SET version=excluded.version, body=excluded.body",
+            "INSERT INTO objects(mailbox, name, version, body, deleted) VALUES(?1, ?2, ?3, ?4, 0)
+             ON CONFLICT(mailbox, name) DO UPDATE SET version=excluded.version, body=excluded.body, deleted=0",
             params![&mailbox[..], name, next, &req.body],
         )
         .map_err(db_err)?;
         tx.commit().map_err(db_err)?;
         Ok(Response::json(200, format!("{{\"version\":{next}}}")))
     }
+
+    /// Compare-and-swap delete: `x-e2ee-expected-version` must equal the live
+    /// version. The ciphertext is erased and a tombstone keeps the next version,
+    /// so a device holding the old version gets a conflict instead of silently
+    /// re-creating or overwriting, and re-creation must name the tombstone
+    /// version.
+    fn delete_object(
+        &mut self,
+        req: &Request,
+        mailbox: &[u8; 32],
+        name: &str,
+    ) -> Result<Response, Response> {
+        if !Self::valid_name(name) {
+            return Err(Response::error(400, "bad-name"));
+        }
+        if !req.body.is_empty() {
+            return Err(Response::error(400, "unexpected-body"));
+        }
+        let expected: i64 = req
+            .header("x-e2ee-expected-version")
+            .and_then(|v| v.parse().ok())
+            .filter(|v| *v > 0)
+            .ok_or(Response::error(428, "expected-version-required"))?;
+        let tx = self.db.transaction().map_err(db_err)?;
+        let current: Option<(i64, i64)> = tx
+            .query_row(
+                "SELECT version, deleted FROM objects WHERE mailbox=?1 AND name=?2",
+                params![&mailbox[..], name],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(db_err)?;
+        let (version, deleted) = current.ok_or(Response::error(404, "not-found"))?;
+        if deleted != 0 {
+            return Err(deleted_response(version));
+        }
+        if version != expected {
+            return Err(Response::json(
+                409,
+                format!("{{\"error\":\"version-conflict\",\"current_version\":{version}}}"),
+            ));
+        }
+        let next = expected
+            .checked_add(1)
+            .ok_or(Response::error(409, "version-exhausted"))?;
+        tx.execute(
+            "UPDATE objects SET version=?3, body=X'', deleted=1 WHERE mailbox=?1 AND name=?2",
+            params![&mailbox[..], name, next],
+        )
+        .map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+        Ok(Response::json(
+            200,
+            format!("{{\"version\":{next},\"deleted\":true}}"),
+        ))
+    }
+}
+
+fn deleted_response(version: i64) -> Response {
+    let mut r = Response::json(
+        410,
+        format!("{{\"error\":\"deleted\",\"current_version\":{version}}}"),
+    );
+    r.headers.push(("x-e2ee-version", version.to_string()));
+    r
 }
 
 fn verify(key: &[u8; 32], message: &[u8], sig: &[u8; 64]) -> Option<()> {
